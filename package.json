@@ -1,0 +1,43 @@
+{
+  "name": "ATOMLAB",
+  "version": "1.0.0",
+  "author": "atomlabor",
+  "type": "package",
+  "pebble": {
+    "displayName": "ATOMLAB",
+    "uuid": "a1b2c3d4-e5f6-4789-8b90-123456789abc",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery",
+      "basalt",
+      "chalk",
+      "flint",
+      "aplite",
+      "diorite",
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": true
+    },
+    "messageKeys": {
+      "TEMPERATURE": 0,
+      "WIND": 1,
+      "FORECAST": 2,
+      "VIBE_ON_DISCONNECT": 3
+    },
+    "resources": {
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "menuIcon": true,
+          "file": "images/menu_icon.png"
+        }
+      ]
+    }
+  },
+  "dependencies": {
+   "@rebble/clay": "^1.0.0"
+  }
+}
