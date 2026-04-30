@@ -1,7 +1,7 @@
 module.exports = [
   {
     "type": "heading",
-    "defaultValue": "ATOMLAB VANTAGE",
+    "defaultValue": "ATOMLAB",
     "id": "heading_title"
   },
   {
