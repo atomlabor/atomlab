@@ -1,0 +1,220 @@
+// TouchController.swift
+// Verbindet Monitor, Gestenerkennung und Ausgabe und hält den Zustand für die Oberfläche.
+
+import AppKit
+import AnmiteTouchCore
+import IOKit.hid
+import ServiceManagement
+
+struct AppSettings: Codable, Equatable {
+    var gestures = GestureSettings()
+    var enabled = true, returnPointer = true, raiseOnTap = true, showHoldRing = true
+    var displayUUID: String?
+
+    static let key = "settings.v1"
+    static func load() -> AppSettings {
+        guard let d = UserDefaults.standard.data(forKey: key), let s = try? JSONDecoder().decode(AppSettings.self, from: d) else { return .init() }
+        return s
+    }
+    func save() { if let d = try? JSONEncoder().encode(self) { UserDefaults.standard.set(d, forKey: Self.key) } }
+}
+
+final class TouchController: ObservableObject {
+    @Published var settings: AppSettings { didSet { if settings != oldValue { apply(old: oldValue) } } }
+    @Published private(set) var hid = HIDSource.State()
+    @Published private(set) var display: TouchDisplay?
+    @Published private(set) var displays: [TouchDisplay] = []
+    @Published private(set) var canListen = false
+    @Published private(set) var canPost = false
+    /// Nur für das Testfenster: Finger in Bildschirmpunkten, letzte Gesten, Berichte je Sekunde.
+    @Published private(set) var fingers: [Contact] = []
+    @Published private(set) var recent: [String] = []
+    @Published private(set) var reportRate = 0
+    var wantsDebug = false { didSet { if !wantsDebug { fingers = []; recent = [] } } }
+
+    let engine: GestureEngine
+    let injector = Injector()
+    private let source = HIDSource(), probe = SurfaceProbe(), ring = HoldRing(), parser = AnmiteReportParser()
+    private var mapper: ScreenMapper?
+    private var ticker: DispatchSourceTimer?
+    private var fingerDown = false, reports = 0
+    private var timers: [Timer] = []
+    private var fixedMapper = false
+
+    init(settings: AppSettings = .load()) {
+        self.settings = settings
+        engine = GestureEngine(settings: settings.gestures, screen: TSize(width: 1920, height: 1200), pointsPerMM: 6.4)
+        engine.surfaceAt = { [weak self] _ in self?.probe.result().surface ?? .scroll }
+        source.onReport = { [weak self] in self?.receive($0) }
+        source.onState = { [weak self] s in
+            guard let self else { return }
+            if !s.connected || !s.exclusive { self.abort() }
+            self.hid = s
+        }
+        injector.returnPointer = settings.returnPointer
+        injector.raiseOnTap = settings.raiseOnTap
+    }
+
+    // MARK: Lebenslauf
+
+    func start() {
+        let nc = NotificationCenter.default, ws = NSWorkspace.shared.notificationCenter
+        nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.updateDisplay() }
+        ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.abort() }
+        ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self?.reopen() }
+        }
+        updateDisplay()
+        updatePermissions(ask: true)
+        if settings.enabled { source.start() }
+        timers.append(Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.updatePermissions(ask: false) })
+        timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if self.wantsDebug, self.reportRate != self.reports { self.reportRate = self.reports }
+            self.reports = 0
+        })
+    }
+
+    func stop() { abort(); source.stop() }
+    func reopen() { abort(); if settings.enabled { source.restart() } }
+
+    private func apply(old: AppSettings) {
+        settings.save()
+        engine.settings = settings.gestures
+        injector.returnPointer = settings.returnPointer
+        injector.raiseOnTap = settings.raiseOnTap
+        if settings.enabled != old.enabled { if settings.enabled { source.start() } else { stop() } }
+        if settings.displayUUID != old.displayUUID { updateDisplay() }
+    }
+
+    func updateDisplay() {
+        guard !fixedMapper else { return }
+        abort()
+        displays = TouchDisplay.all()
+        display = TouchDisplay.find(preferred: settings.displayUUID)
+        setMapper(display?.mapper)
+    }
+
+    private func setMapper(_ m: ScreenMapper?) {
+        mapper = m
+        if let m { engine.screen = m.size; engine.pointsPerMM = m.pointsPerMM }
+    }
+
+    /// Für den Selbsttest: Berührungen auf einen beliebigen Bildschirm abbilden.
+    func useForTesting(_ m: ScreenMapper) { fixedMapper = true; canPost = true; setMapper(m) }
+
+    func updatePermissions(ask: Bool) {
+        let listen = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
+        let post = AXIsProcessTrusted()
+        if ask {
+            if !listen { IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) }
+            if !post { AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
+        }
+        if listen != canListen { canListen = listen; if listen { reopen() } }
+        if post != canPost, !fixedMapper { canPost = post }
+    }
+
+    var launchAtLogin: Bool {
+        get { SMAppService.mainApp.status == .enabled }
+        set {
+            objectWillChange.send()
+            do { if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+            catch { NSLog("Anmite Touch: Anmeldeobjekt: \(error.localizedDescription)") }
+        }
+    }
+
+    // MARK: Datenfluss
+
+    func receive(_ report: [UInt8]) {
+        reports += 1
+        guard let m = mapper, let frame = parser.parse(report) else { return }
+        let contacts = frame.contacts.map { Contact(id: $0.id, point: m.local($0.point), down: true) }
+        if wantsDebug { fingers = contacts }
+        if let first = contacts.first, !fingerDown { probe.begin(at: cg(first.point)) }
+        fingerDown = !contacts.isEmpty
+        run(engine.update(contacts, at: now))
+        schedule()
+    }
+
+    private var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    private func schedule() {
+        guard engine.needsTick else { ticker?.cancel(); ticker = nil; return }
+        guard ticker == nil else { return }
+        let t = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
+        t.schedule(deadline: .now() + 0.008, repeating: 1.0 / 120, leeway: .milliseconds(1))
+        t.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.run(self.engine.tick(at: self.now))
+            self.schedule()
+        }
+        t.resume(); ticker = t
+    }
+
+    private func abort() {
+        run(engine.cancel())
+        fingerDown = false
+        ticker?.cancel(); ticker = nil
+        ring.hide()
+        if !fingers.isEmpty { fingers = [] }
+    }
+
+    private func cg(_ p: TPoint) -> CGPoint {
+        let g = mapper?.global(p) ?? p
+        return CGPoint(x: g.x, y: g.y)
+    }
+
+    private func run(_ actions: [TouchAction]) {
+        for a in actions {
+            if wantsDebug { note(a) }
+            guard canPost else { continue }
+            switch a {
+            case .tap(let p, let n): injector.tap(cg(p), count: n)
+            case .secondaryTap(let p): injector.secondaryTap(cg(p))
+            case .dragBegan(let p, let n): injector.dragBegan(probe.result().snap ?? cg(p), clickCount: n)
+            case .dragMoved(let p): injector.dragMoved(cg(p))
+            case .dragEnded(let p): injector.dragEnded(cg(p))
+            case .scroll(let f, let p, let dx, let dy): injector.scroll(f, momentum: false, at: cg(p), dx: dx, dy: dy)
+            case .momentum(let f, let p, let dx, let dy): injector.scroll(f, momentum: true, at: cg(p), dx: dx, dy: dy)
+            case .zoom(let f, let p, let d): injector.zoom(f, at: cg(p), delta: d)
+            case .system(let s): injector.perform(s, at: cg(TPoint(x: engine.screen.width / 2, y: engine.screen.height / 2)))
+            case .holdBegan(let p): if settings.showHoldRing { ring.show(at: cg(p)) }
+            case .holdEnded: ring.hide()
+            }
+        }
+    }
+
+    private func note(_ a: TouchAction) {
+        let text: String
+        switch a {
+        case .tap(_, let n): text = n == 1 ? "Tippen" : n == 2 ? "Doppeltippen" : "Dreifachtippen"
+        case .secondaryTap: text = "Kontextmenü"
+        case .dragBegan: text = "Ziehen"
+        case .scroll(.began, _, _, _): text = "Scrollen"
+        case .momentum(.began, _, _, _): text = "Nachlauf"
+        case .zoom(.began, _, _): text = "Zoomen"
+        case .system(let s): text = s.title
+        default: return
+        }
+        recent = Array(([text] + recent).prefix(6))
+    }
+}
+
+extension SystemAction {
+    var title: String {
+        switch self {
+        case .none: return "Nichts"
+        case .missionControl: return "Mission Control"
+        case .appExpose: return "App Exposé"
+        case .spaceLeft: return "Vorheriger Space"
+        case .spaceRight: return "Nächster Space"
+        case .notificationCenter: return "Mitteilungszentrale"
+        case .controlCenter: return "Kontrollzentrum"
+        case .showDesktop: return "Schreibtisch zeigen"
+        case .apps: return "Apps"
+        case .spotlight: return "Spotlight"
+        case .back: return "Zurück"
+        case .forward: return "Vorwärts"
+        }
+    }
+}

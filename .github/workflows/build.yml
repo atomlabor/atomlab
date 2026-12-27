@@ -1,0 +1,43 @@
+name: Anmite Touch
+on:
+  push:
+    branches: [anmite-touch]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Umgebung
+        run: sw_vers && swift --version && csrutil status
+      - name: Unit-Tests
+        run: swift test
+      - name: App bauen
+        run: scripts/package.sh
+      - name: Selbsttest mit nachgestellten Monitor-Berichten
+        id: selftest
+        continue-on-error: true
+        run: |
+          "dist/Anmite Touch.app/Contents/MacOS/AnmiteTouch" --selftest 2>&1 | tee dist/selftest.txt
+          exit ${PIPESTATUS[0]}
+      - name: Oberfläche fotografieren
+        continue-on-error: true
+        run: |
+          mkdir -p shots
+          "dist/Anmite Touch.app/Contents/MacOS/AnmiteTouch" --settings > shots/log.txt 2>&1 &
+          sleep 6; screencapture -x shots/settings.png; kill $! || true
+      - uses: actions/upload-artifact@v4
+        with: { name: Anmite-Touch, path: dist/Anmite-Touch.zip }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pruefung
+          path: |
+            shots/
+            dist/selftest.txt
+      - name: Selbsttest-Ergebnis
+        if: steps.selftest.outcome != 'success'
+        run: cat dist/selftest.txt; exit 1
