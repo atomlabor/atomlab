@@ -7,7 +7,10 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix: { mac: [xcode-27, macos-26] }
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -31,11 +34,11 @@ jobs:
           "dist/Anmite Touch.app/Contents/MacOS/AnmiteTouch" --settings > shots/log.txt 2>&1 &
           sleep 6; screencapture -x shots/settings.png; kill $! || true
       - uses: actions/upload-artifact@v4
-        with: { name: Anmite-Touch, path: dist/Anmite-Touch.zip }
+        with: { name: "Anmite-Touch-${{ matrix.mac }}", path: dist/Anmite-Touch.zip }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pruefung
+          name: pruefung-${{ matrix.mac }}
           path: |
             shots/
             dist/selftest.txt
