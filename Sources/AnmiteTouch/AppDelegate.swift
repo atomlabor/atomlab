@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func toggleLogin() { controller.launchAtLogin.toggle() }
 
     @objc func showSettings() {
-        open("settings", title: "Anmite Touch", size: NSSize(width: 560, height: 640), style: [.titled, .closable, .miniaturizable]) {
+        open("settings", title: "Anmite Touch", size: NSSize(width: 560, height: 740), style: [.titled, .closable, .miniaturizable]) {
             SettingsView(controller: controller, openTest: { [weak self] in self?.showTest() })
         }
     }

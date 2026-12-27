@@ -15,7 +15,7 @@ struct SettingsView: View {
             }
             .padding([.horizontal, .bottom], 12)
         }
-        .frame(width: 560, height: 640)
+        .frame(width: 560, height: 740)
     }
 
     private var g: Binding<GestureSettings> { $controller.settings.gestures }
@@ -25,19 +25,19 @@ struct SettingsView: View {
             Section("Ein Finger") {
                 Toggle("Ziehen scrollt den Inhalt", isOn: g.oneFingerScrolls)
                 Toggle("Nach dem Loslassen weiterlaufen lassen", isOn: g.momentum)
-                LabeledSlider("Scrolltempo", value: g.scrollSpeed, range: 0.5...3, format: { String(format: "%.1f-fach", $0) })
+                LabeledSlider("Scrolltempo", value: g.scrollSpeed, range: 0.5...3, format: { $0.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "de"))) + "-fach" })
                 Picker("Doppeltippen und schieben", selection: g.doubleTapSlide) {
                     Text("Zoomt").tag(DoubleTapSlide.zoom); Text("Wählt Text aus").tag(DoubleTapSlide.select); Text("Nichts").tag(DoubleTapSlide.off)
                 }
-                LabeledSlider("Zoomtempo", value: g.zoomSpeed, range: 0.4...2.5, format: { String(format: "%.1f-fach", $0) })
+                LabeledSlider("Zoomtempo", value: g.zoomSpeed, range: 0.4...2.5, format: { $0.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "de"))) + "-fach" })
                     .disabled(controller.settings.gestures.doubleTapSlide != .zoom)
             }
             Section {
-                LabeledSlider("Halten erkennen nach", value: g.holdTime, range: 0.25...0.9, format: { String(format: "%.2f s", $0) })
+                LabeledSlider("Halten erkennen nach", value: g.holdTime, range: 0.25...0.9, format: { $0.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "de"))) + " s" })
                 Toggle("Ring um den Finger zeigen", isOn: $controller.settings.showHoldRing)
             } header: { Text("Halten") } footer: {
                 Text("Halten und loslassen öffnet das Kontextmenü. Halten und bewegen zieht Dateien, Fenster und Markierungen.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
             }
             Section("Zeiger und Fenster") {
                 Toggle("Zeiger danach zurücksetzen", isOn: $controller.settings.returnPointer)
@@ -58,7 +58,8 @@ struct SettingsView: View {
                 ActionPicker("Von oben herunter", g.edgeTop)
                 ActionPicker("Von der Ecke oben rechts herunter", g.cornerTopRight)
             } header: { Text("Vom Bildschirmrand wischen") } footer: {
-                Text("Der Finger startet ganz am Rand des Glases.").foregroundStyle(.secondary)
+                Text("Der Finger startet ganz am Rand des Glases.")
+                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
             if controller.hid.multitouch {
                 Section("Drei oder vier Finger") {
