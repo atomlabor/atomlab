@@ -79,6 +79,7 @@ final class SelfTest: NSObject, NSApplicationDelegate {
         await surfaces()
         await background()
         await system()
+        if CommandLine.arguments.contains("--diagnose-menubar") { await menubarDiagnosis() }
     }
 
     private func report(_ name: String, _ good: Bool, _ detail: String) {
@@ -158,5 +159,35 @@ final class SelfTest: NSObject, NSApplicationDelegate {
             if a == .showDesktop || a == .appExpose { controller.injector.perform(a, at: CGPoint(x: 400, y: 400)) } else { esc() }
             await pause(1.4)
         }
+    }
+
+    /// Fenster der Systemprozesse, die gerade auf dem Bildschirm sind.
+    private func systemWindows() -> [String] {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.compactMap { w in
+            guard let o = w[kCGWindowOwnerName as String] as? String, ["Control Center", "Notification Center", "Spotlight", "Dock"].contains(o),
+                  let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b), r.height > 60 else { return nil }
+            return "\(o) \(Int(r.width))x\(Int(r.height))@\(Int(r.minX)),\(Int(r.minY)) L\(w[kCGWindowLayer as String] ?? "?")"
+        }
+    }
+
+    @MainActor private func menubarDiagnosis() async {
+        for (bundle, extra) in [("com.apple.controlcenter", "AXExtrasMenuBar"), ("com.apple.Spotlight", "AXExtrasMenuBar"), ("com.apple.systemuiserver", "AXExtrasMenuBar")] {
+            for i in MenuBarExtra.items(bundle: bundle, attribute: extra) { print("  \(bundle): \(i.id) \(i.frame)") }
+        }
+        print("  Ruhezustand: \(systemWindows())")
+        let c = CGPoint(x: size.width / 2, y: size.height / 2), esc = { [self] in controller.injector.key(53, []) }
+        for id in ["clock", "controlcenter", "spotlight"] {
+            let r = MenuBarExtra.press(id); await pause(1.5)
+            print("  \(id) AXPress=\(r): \(systemWindows())"); shot("d-\(id)-press"); esc(); await pause(0.8); controller.injector.tap(c, count: 1); await pause(1)
+            if let f = MenuBarExtra.find(id)?.frame {
+                controller.injector.tap(CGPoint(x: f.midX, y: f.midY), count: 1); await pause(1.5)
+                print("  \(id) Klick: \(systemWindows())"); shot("d-\(id)-klick"); esc(); await pause(0.8); controller.injector.tap(c, count: 1); await pause(1)
+            }
+            let k: (CGKeyCode, CGEventFlags) = id == "clock" ? (45, .maskSecondaryFn) : id == "controlcenter" ? (8, .maskSecondaryFn) : (49, .maskCommand)
+            controller.injector.key(k.0, k.1); await pause(1.5)
+            print("  \(id) Taste: \(systemWindows())"); shot("d-\(id)-taste"); esc(); await pause(0.8); controller.injector.tap(c, count: 1); await pause(1)
+        }
+        fflush(stdout)
     }
 }

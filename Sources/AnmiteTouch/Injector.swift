@@ -209,24 +209,37 @@ private enum Dock {
     }
 }
 
-/// Drückt ein Symbol des Kontrollzentrums in der Menüleiste (Uhr = Mitteilungszentrale).
-private enum MenuBarExtra {
-    static func press(_ id: String) -> Bool {
-        guard let cc = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else { return false }
-        let app = AXUIElementCreateApplication(cc.processIdentifier)
+/// Symbole des Systems in der Menüleiste (Uhr = Mitteilungszentrale, Kontrollzentrum, Spotlight).
+enum MenuBarExtra {
+    struct Item { let element: AXUIElement, id: String, frame: CGRect }
+
+    static func items(bundle: String, attribute: String = "AXExtrasMenuBar") -> [Item] {
+        guard let p = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first else { return [] }
+        let app = AXUIElementCreateApplication(p.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.3)
-        var bar: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, "AXExtrasMenuBar" as CFString, &bar) == .success, let bar,
-              CFGetTypeID(bar) == AXUIElementGetTypeID() else { return false }
-        var kids: CFTypeRef?
-        AXUIElementCopyAttributeValue(bar as! AXUIElement, kAXChildrenAttribute as CFString, &kids)
-        for k in kids as? [AXUIElement] ?? [] {
-            var name: CFTypeRef?
-            AXUIElementCopyAttributeValue(k, kAXIdentifierAttribute as CFString, &name)
-            if (name as? String)?.lowercased().contains(id) == true {
-                return AXUIElementPerformAction(k, kAXPressAction as CFString) == .success
-            }
+        guard let bar = value(app, attribute), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return [] }
+        return (value(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement] ?? []).map { e in
+            var pos = CGPoint.zero, size = CGSize.zero
+            if let v = value(e, kAXPositionAttribute), CFGetTypeID(v) == AXValueGetTypeID() { AXValueGetValue(v as! AXValue, .cgPoint, &pos) }
+            if let v = value(e, kAXSizeAttribute), CFGetTypeID(v) == AXValueGetTypeID() { AXValueGetValue(v as! AXValue, .cgSize, &size) }
+            return Item(element: e, id: value(e, kAXIdentifierAttribute) as? String ?? "", frame: CGRect(origin: pos, size: size))
         }
-        return false
+    }
+
+    static func find(_ id: String) -> Item? {
+        for b in ["com.apple.controlcenter", "com.apple.Spotlight"] {
+            if let i = items(bundle: b).first(where: { $0.id.lowercased().contains(id) || (id == "spotlight" && b.hasSuffix("Spotlight")) }) { return i }
+        }
+        return nil
+    }
+
+    static func press(_ id: String) -> Bool {
+        guard let i = find(id) else { return false }
+        return AXUIElementPerformAction(i.element, kAXPressAction as CFString) == .success
+    }
+
+    private static func value(_ e: AXUIElement, _ a: String) -> CFTypeRef? {
+        var v: CFTypeRef?
+        return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? v : nil
     }
 }
