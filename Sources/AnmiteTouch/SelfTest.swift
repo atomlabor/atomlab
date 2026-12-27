@@ -167,8 +167,12 @@ final class SelfTest: NSObject, NSApplicationDelegate {
     /// Prüft, ob ein Systemfenster aufgeht und offen bleibt.
     @MainActor private func opens(_ name: String, _ file: String, _ body: () async -> Void) async {
         let before = MenuBarExtra.panels()
-        await body(); await pause(2.2)
-        let new = MenuBarExtra.panels().subtracting(before)
+        await body()
+        var new = Set<Int>()
+        // Spotlight braucht beim allerersten Öffnen mehrere Sekunden.
+        for _ in 0..<12 where new.isEmpty { await pause(0.5); new = MenuBarExtra.panels().subtracting(before) }
+        await pause(1)                                 // erst danach zählt es: Es muss auch offen bleiben
+        new = MenuBarExtra.panels().subtracting(before)
         shot(file); report(name, !new.isEmpty, new.isEmpty ? "nichts geöffnet" : "offen")
         controller.injector.key(53, []); await pause(0.6); await tap(0.3, 0.5); await pause(1)
     }
