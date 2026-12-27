@@ -28,7 +28,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p shots; export SHOTS="$PWD/shots"
-          "dist/Anmite Touch.app/Contents/MacOS/AnmiteTouch" --selftest --diagnose-menubar 2>&1 | tee dist/selftest.txt
+          "dist/Anmite Touch.app/Contents/MacOS/AnmiteTouch" --selftest 2>&1 | tee dist/selftest.txt
           exit ${PIPESTATUS[0]}
       - name: Oberfläche fotografieren
         continue-on-error: true

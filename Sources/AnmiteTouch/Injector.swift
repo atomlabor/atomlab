@@ -15,8 +15,6 @@ final class Injector {
     private var homeTimer: DispatchWorkItem?
     private var buttonDown = false, dragClicks: Int64 = 1, dragPoint = CGPoint.zero
     private var restX = 0.0, restY = 0.0
-    /// Welcher Weg zuletzt ein Systemfenster geöffnet hat, für den Selbsttest.
-    private(set) var lastPanelWay = "", panelLog: [String] = []
 
     init() { source?.localEventsSuppressionInterval = 0 }
 
@@ -182,11 +180,9 @@ final class Injector {
         case .showDesktop: if !Dock.send("com.apple.showdesktop.awake") { key(103, .maskSecondaryFn) }
         case .spaceLeft: key(123, arrow)
         case .spaceRight: key(124, arrow)
-        case .notificationCenter:
-            // Hier nicht nachfassen: Ein zweiter Versuch würde eine offene Mitteilungszentrale wieder schließen.
-            if !MenuBarExtra.press("clock") { key(45, .maskSecondaryFn) }
-        case .controlCenter: openPanel("controlcenter", 8, .maskSecondaryFn)
-        case .spotlight: openPanel("spotlight", 49, .maskCommand)
+        case .notificationCenter: openPanel("clock", else: 45)
+        case .controlCenter: openPanel("controlcenter", else: 8)
+        case .spotlight: key(49, .maskCommand)
         case .apps:
             let apps = URL(fileURLWithPath: "/System/Applications/Apps.app")
             if FileManager.default.fileExists(atPath: apps.path) { NSWorkspace.shared.open(apps) }
@@ -196,30 +192,13 @@ final class Injector {
         releasePointer(after: 0.6)
     }
 
-    /// Welcher Weg zu Kontrollzentrum und Spotlight führt, ist je nach macOS verschieden.
-    /// Deshalb der Reihe nach versuchen und jedes Mal nachsehen, ob wirklich etwas aufgegangen ist.
-    private func openPanel(_ id: String, _ code: CGKeyCode, _ flags: CGEventFlags) {
-        let before = MenuBarExtra.panels()
-        var steps: [(String, () -> Bool)] = [
-            ("Symbol", { MenuBarExtra.press(id) }),
-            ("Klick", { [self] in
-                guard let f = MenuBarExtra.find(id)?.frame, f.width > 1 else { return false }
-                tap(CGPoint(x: f.midX, y: f.midY), count: 1); return true
-            }),
-            ("Taste", { [self] in key(code, flags); return true }),
-        ]
-        // Spotlight hat oft gar kein Symbol in der Menüleiste, dort ist die Taste der übliche Weg.
-        if id == "spotlight" { steps.swapAt(0, 2) }
-        func next(_ i: Int) {
-            guard i < steps.count else { lastPanelWay = "\(id): nichts"; return }
-            let worked = steps[i].1()
-            panelLog.append("\(id) \(steps[i].0)=\(worked)")
-            guard worked else { next(i + 1); return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [self] in
-                if MenuBarExtra.panels().subtracting(before).isEmpty { next(i + 1) } else { lastPanelWay = "\(id): \(steps[i].0)" }
-            }
+    /// Drückt das Symbol in der Menüleiste, ersatzweise fn und Taste. Genau ein Versuch: Beide Fenster sind
+    /// Umschalter, ein zweiter würde sie wieder schließen. Im Hintergrund, weil macOS erst antwortet,
+    /// wenn das Fenster offen ist, und der Finger solange nicht hängen darf.
+    private func openPanel(_ id: String, else code: CGKeyCode) {
+        DispatchQueue.global(qos: .userInteractive).async { [self] in
+            if !MenuBarExtra.press(id) { DispatchQueue.main.async { self.key(code, .maskSecondaryFn) } }
         }
-        next(0)
     }
 }
 
@@ -239,14 +218,14 @@ private enum Dock {
     }
 }
 
-/// Symbole des Systems in der Menüleiste (Uhr = Mitteilungszentrale, Kontrollzentrum, Spotlight).
+/// Symbole des Systems in der Menüleiste (Uhr = Mitteilungszentrale, Kontrollzentrum).
 enum MenuBarExtra {
     struct Item { let element: AXUIElement, id: String, frame: CGRect }
 
     static func items(bundle: String, attribute: String = "AXExtrasMenuBar") -> [Item] {
         guard let p = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first else { return [] }
         let app = AXUIElementCreateApplication(p.processIdentifier)
-        AXUIElementSetMessagingTimeout(app, 0.3)
+        AXUIElementSetMessagingTimeout(app, 1)
         guard let bar = value(app, attribute), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return [] }
         return (value(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement] ?? []).map { e in
             var pos = CGPoint.zero, size = CGSize.zero
@@ -257,10 +236,7 @@ enum MenuBarExtra {
     }
 
     static func find(_ id: String) -> Item? {
-        for b in ["com.apple.controlcenter", "com.apple.Spotlight"] {
-            if let i = items(bundle: b).first(where: { $0.id.lowercased().contains(id) || (id == "spotlight" && b.hasSuffix("Spotlight")) }) { return i }
-        }
-        return nil
+        items(bundle: "com.apple.controlcenter").first { $0.id.lowercased().contains(id) }
     }
 
     /// Nummern der gerade sichtbaren Fenster von Kontrollzentrum, Mitteilungszentrale und Spotlight.
@@ -275,9 +251,13 @@ enum MenuBarExtra {
         })
     }
 
+    /// false nur, wenn es das Symbol nicht gibt.
     static func press(_ id: String) -> Bool {
         guard let i = find(id) else { return false }
-        return AXUIElementPerformAction(i.element, kAXPressAction as CFString) == .success
+        AXUIElementSetMessagingTimeout(i.element, 2)
+        // Das Ergebnis zählt nicht: Auch bei „Zeit überschritten“ ist das Fenster aufgegangen.
+        AXUIElementPerformAction(i.element, kAXPressAction as CFString)
+        return true
     }
 
     private static func value(_ e: AXUIElement, _ a: String) -> CFTypeRef? {

@@ -79,7 +79,6 @@ final class SelfTest: NSObject, NSApplicationDelegate {
         await surfaces()
         await background()
         await system()
-        if CommandLine.arguments.contains("--diagnose-menubar") { await menubarDiagnosis() }
     }
 
     private func report(_ name: String, _ good: Bool, _ detail: String) {
@@ -132,10 +131,6 @@ final class SelfTest: NSObject, NSApplicationDelegate {
         calc.terminate(); await pause(0.5)
     }
 
-    private func panel(_ name: String) {
-        let way = controller.injector.lastPanelWay
-        report(name, !way.isEmpty && !way.hasSuffix("nichts"), way)
-    }
     private func shot(_ name: String) {
         guard let dir = ProcessInfo.processInfo.environment["SHOTS"] else { return }
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-x", "\(dir)/\(name).png"]
@@ -156,36 +151,25 @@ final class SelfTest: NSObject, NSApplicationDelegate {
 
         let esc = { [self] in controller.injector.key(53, []) }
         await slide((0.5, 0.996), (0.5, 0.7)); await pause(1.5); shot("missionControl"); esc(); await pause(1.2)
-        await slide((0.98, 0.004), (0.98, 0.3)); await pause(2.4); shot("controlCenter"); panel("Kontrollzentrum aus der Ecke"); esc(); await tap(0.3, 0.5); await pause(1.2)
-        for a in [SystemAction.appExpose, .showDesktop, .apps, .spotlight] {
-            controller.injector.perform(a, at: CGPoint(x: size.width / 2, y: size.height / 2)); await pause(2.4); shot(a.rawValue)
-            if a == .spotlight { panel("Spotlight") }
-            if a == .showDesktop || a == .appExpose { controller.injector.perform(a, at: CGPoint(x: 400, y: 400)) } else { esc() }
+        await opens("Kontrollzentrum aus der Ecke", "controlCenter") { await slide((0.98, 0.004), (0.98, 0.3)) }
+        await opens("Spotlight", "spotlight") { controller.injector.perform(.spotlight, at: CGPoint(x: size.width / 2, y: 300)) }
+        for a in [SystemAction.appExpose, .showDesktop, .apps] {
+            controller.injector.perform(a, at: CGPoint(x: size.width / 2, y: size.height / 2)); await pause(1.8); shot(a.rawValue)
+            if a == .apps { esc() } else { controller.injector.perform(a, at: CGPoint(x: 400, y: 400)) }
             await pause(1.4)
         }
-        await slide((0.996, 0.5), (0.8, 0.5)); await pause(2.4); shot("notificationCenter"); print("  Mitteilungszentrale läuft hier: \(!NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").isEmpty)"); esc(); await tap(0.3, 0.5); await pause(1.2)
-        print("  Schritte: \(controller.injector.panelLog)")
+        // Auf den Rechnern von GitHub ist die Mitteilungszentrale abgeschaltet, dort lässt sie sich nicht messen.
+        if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").isEmpty {
+            await opens("Mitteilungszentrale vom rechten Rand", "notificationCenter") { await slide((0.996, 0.5), (0.8, 0.5)) }
+        } else { print("--     Mitteilungszentrale: auf diesem Mac abgeschaltet, nicht geprüft") }
     }
 
-    private func systemWindows() -> [Int] { MenuBarExtra.panels().sorted() }
-
-    @MainActor private func menubarDiagnosis() async {
-        for (bundle, extra) in [("com.apple.controlcenter", "AXExtrasMenuBar"), ("com.apple.Spotlight", "AXExtrasMenuBar"), ("com.apple.systemuiserver", "AXExtrasMenuBar")] {
-            for i in MenuBarExtra.items(bundle: bundle, attribute: extra) { print("  \(bundle): \(i.id) \(i.frame)") }
-        }
-        print("  Ruhezustand: \(systemWindows())")
-        let c = CGPoint(x: size.width / 2, y: size.height / 2), esc = { [self] in controller.injector.key(53, []) }
-        for id in ["clock", "controlcenter", "spotlight"] {
-            let r = MenuBarExtra.press(id); await pause(1.5)
-            print("  \(id) AXPress=\(r): \(systemWindows())"); shot("d-\(id)-press"); esc(); await pause(0.8); controller.injector.tap(c, count: 1); await pause(1)
-            if let f = MenuBarExtra.find(id)?.frame {
-                controller.injector.tap(CGPoint(x: f.midX, y: f.midY), count: 1); await pause(1.5)
-                print("  \(id) Klick: \(systemWindows())"); shot("d-\(id)-klick"); esc(); await pause(0.8); controller.injector.tap(c, count: 1); await pause(1)
-            }
-            let k: (CGKeyCode, CGEventFlags) = id == "clock" ? (45, .maskSecondaryFn) : id == "controlcenter" ? (8, .maskSecondaryFn) : (49, .maskCommand)
-            controller.injector.key(k.0, k.1); await pause(1.5)
-            print("  \(id) Taste: \(systemWindows())"); shot("d-\(id)-taste"); esc(); await pause(0.8); controller.injector.tap(c, count: 1); await pause(1)
-        }
-        fflush(stdout)
+    /// Prüft, ob ein Systemfenster aufgeht und offen bleibt.
+    @MainActor private func opens(_ name: String, _ file: String, _ body: () async -> Void) async {
+        let before = MenuBarExtra.panels()
+        await body(); await pause(2.2)
+        let new = MenuBarExtra.panels().subtracting(before)
+        shot(file); report(name, !new.isEmpty, new.isEmpty ? "nichts geöffnet" : "offen")
+        controller.injector.key(53, []); await pause(0.6); await tap(0.3, 0.5); await pause(1)
     }
 }
