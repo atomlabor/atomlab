@@ -156,7 +156,6 @@ final class SelfTest: NSObject, NSApplicationDelegate {
 
         let esc = { [self] in controller.injector.key(53, []) }
         await slide((0.5, 0.996), (0.5, 0.7)); await pause(1.5); shot("missionControl"); esc(); await pause(1.2)
-        await slide((0.996, 0.5), (0.8, 0.5)); await pause(2.4); shot("notificationCenter"); panel("Mitteilungszentrale vom rechten Rand"); esc(); await tap(0.3, 0.5); await pause(1.2)
         await slide((0.98, 0.004), (0.98, 0.3)); await pause(2.4); shot("controlCenter"); panel("Kontrollzentrum aus der Ecke"); esc(); await tap(0.3, 0.5); await pause(1.2)
         for a in [SystemAction.appExpose, .showDesktop, .apps, .spotlight] {
             controller.injector.perform(a, at: CGPoint(x: size.width / 2, y: size.height / 2)); await pause(2.4); shot(a.rawValue)
@@ -164,6 +163,8 @@ final class SelfTest: NSObject, NSApplicationDelegate {
             if a == .showDesktop || a == .appExpose { controller.injector.perform(a, at: CGPoint(x: 400, y: 400)) } else { esc() }
             await pause(1.4)
         }
+        await slide((0.996, 0.5), (0.8, 0.5)); await pause(2.4); shot("notificationCenter"); print("  Mitteilungszentrale läuft hier: \(!NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").isEmpty)"); esc(); await tap(0.3, 0.5); await pause(1.2)
+        print("  Schritte: \(controller.injector.panelLog)")
     }
 
     private func systemWindows() -> [Int] { MenuBarExtra.panels().sorted() }

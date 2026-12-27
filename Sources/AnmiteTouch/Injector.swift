@@ -16,7 +16,7 @@ final class Injector {
     private var buttonDown = false, dragClicks: Int64 = 1, dragPoint = CGPoint.zero
     private var restX = 0.0, restY = 0.0
     /// Welcher Weg zuletzt ein Systemfenster geöffnet hat, für den Selbsttest.
-    private(set) var lastPanelWay = ""
+    private(set) var lastPanelWay = "", panelLog: [String] = []
 
     init() { source?.localEventsSuppressionInterval = 0 }
 
@@ -182,7 +182,9 @@ final class Injector {
         case .showDesktop: if !Dock.send("com.apple.showdesktop.awake") { key(103, .maskSecondaryFn) }
         case .spaceLeft: key(123, arrow)
         case .spaceRight: key(124, arrow)
-        case .notificationCenter: openPanel("clock", 45, .maskSecondaryFn)
+        case .notificationCenter:
+            // Hier nicht nachfassen: Ein zweiter Versuch würde eine offene Mitteilungszentrale wieder schließen.
+            if !MenuBarExtra.press("clock") { key(45, .maskSecondaryFn) }
         case .controlCenter: openPanel("controlcenter", 8, .maskSecondaryFn)
         case .spotlight: openPanel("spotlight", 49, .maskCommand)
         case .apps:
@@ -194,7 +196,7 @@ final class Injector {
         releasePointer(after: 0.6)
     }
 
-    /// Welcher Weg zu Kontrollzentrum, Mitteilungen und Spotlight führt, ist je nach macOS verschieden.
+    /// Welcher Weg zu Kontrollzentrum und Spotlight führt, ist je nach macOS verschieden.
     /// Deshalb der Reihe nach versuchen und jedes Mal nachsehen, ob wirklich etwas aufgegangen ist.
     private func openPanel(_ id: String, _ code: CGKeyCode, _ flags: CGEventFlags) {
         let before = MenuBarExtra.panels()
@@ -210,7 +212,9 @@ final class Injector {
         if id == "spotlight" { steps.swapAt(0, 2) }
         func next(_ i: Int) {
             guard i < steps.count else { lastPanelWay = "\(id): nichts"; return }
-            guard steps[i].1() else { next(i + 1); return }
+            let worked = steps[i].1()
+            panelLog.append("\(id) \(steps[i].0)=\(worked)")
+            guard worked else { next(i + 1); return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [self] in
                 if MenuBarExtra.panels().subtracting(before).isEmpty { next(i + 1) } else { lastPanelWay = "\(id): \(steps[i].0)" }
             }
