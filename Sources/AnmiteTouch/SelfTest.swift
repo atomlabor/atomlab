@@ -132,6 +132,10 @@ final class SelfTest: NSObject, NSApplicationDelegate {
         calc.terminate(); await pause(0.5)
     }
 
+    private func panel(_ name: String) {
+        let way = controller.injector.lastPanelWay
+        report(name, !way.isEmpty && !way.hasSuffix("nichts"), way)
+    }
     private func shot(_ name: String) {
         guard let dir = ProcessInfo.processInfo.environment["SHOTS"] else { return }
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-x", "\(dir)/\(name).png"]
@@ -152,24 +156,17 @@ final class SelfTest: NSObject, NSApplicationDelegate {
 
         let esc = { [self] in controller.injector.key(53, []) }
         await slide((0.5, 0.996), (0.5, 0.7)); await pause(1.5); shot("missionControl"); esc(); await pause(1.2)
-        await slide((0.996, 0.5), (0.8, 0.5)); await pause(1.5); shot("notificationCenter"); await tap(0.3, 0.5); await pause(1)
-        await slide((0.98, 0.004), (0.98, 0.3)); await pause(1.5); shot("controlCenter"); esc(); await pause(1)
+        await slide((0.996, 0.5), (0.8, 0.5)); await pause(2.4); shot("notificationCenter"); panel("Mitteilungszentrale vom rechten Rand"); esc(); await tap(0.3, 0.5); await pause(1.2)
+        await slide((0.98, 0.004), (0.98, 0.3)); await pause(2.4); shot("controlCenter"); panel("Kontrollzentrum aus der Ecke"); esc(); await tap(0.3, 0.5); await pause(1.2)
         for a in [SystemAction.appExpose, .showDesktop, .apps, .spotlight] {
-            controller.injector.perform(a, at: CGPoint(x: size.width / 2, y: size.height / 2)); await pause(1.8); shot(a.rawValue)
+            controller.injector.perform(a, at: CGPoint(x: size.width / 2, y: size.height / 2)); await pause(2.4); shot(a.rawValue)
+            if a == .spotlight { panel("Spotlight") }
             if a == .showDesktop || a == .appExpose { controller.injector.perform(a, at: CGPoint(x: 400, y: 400)) } else { esc() }
             await pause(1.4)
         }
     }
 
-    /// Fenster der Systemprozesse, die gerade auf dem Bildschirm sind.
-    private func systemWindows() -> [String] {
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-        return list.compactMap { w in
-            guard let o = w[kCGWindowOwnerName as String] as? String, ["Control Center", "Notification Center", "Spotlight", "Dock"].contains(o),
-                  let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b), r.height > 60 else { return nil }
-            return "\(o) \(Int(r.width))x\(Int(r.height))@\(Int(r.minX)),\(Int(r.minY)) L\(w[kCGWindowLayer as String] ?? "?")"
-        }
-    }
+    private func systemWindows() -> [Int] { MenuBarExtra.panels().sorted() }
 
     @MainActor private func menubarDiagnosis() async {
         for (bundle, extra) in [("com.apple.controlcenter", "AXExtrasMenuBar"), ("com.apple.Spotlight", "AXExtrasMenuBar"), ("com.apple.systemuiserver", "AXExtrasMenuBar")] {

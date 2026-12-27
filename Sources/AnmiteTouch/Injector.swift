@@ -15,6 +15,8 @@ final class Injector {
     private var homeTimer: DispatchWorkItem?
     private var buttonDown = false, dragClicks: Int64 = 1, dragPoint = CGPoint.zero
     private var restX = 0.0, restY = 0.0
+    /// Welcher Weg zuletzt ein Systemfenster geöffnet hat, für den Selbsttest.
+    private(set) var lastPanelWay = ""
 
     init() { source?.localEventsSuppressionInterval = 0 }
 
@@ -180,9 +182,9 @@ final class Injector {
         case .showDesktop: if !Dock.send("com.apple.showdesktop.awake") { key(103, .maskSecondaryFn) }
         case .spaceLeft: key(123, arrow)
         case .spaceRight: key(124, arrow)
-        case .notificationCenter: if !MenuBarExtra.press("clock") { key(45, .maskSecondaryFn) }
-        case .controlCenter: if !MenuBarExtra.press("controlcenter") { key(8, .maskSecondaryFn) }
-        case .spotlight: key(49, .maskCommand)
+        case .notificationCenter: openPanel("clock", 45, .maskSecondaryFn)
+        case .controlCenter: openPanel("controlcenter", 8, .maskSecondaryFn)
+        case .spotlight: openPanel("spotlight", 49, .maskCommand)
         case .apps:
             let apps = URL(fileURLWithPath: "/System/Applications/Apps.app")
             if FileManager.default.fileExists(atPath: apps.path) { NSWorkspace.shared.open(apps) }
@@ -190,6 +192,30 @@ final class Injector {
         case .none, .back, .forward: break
         }
         releasePointer(after: 0.6)
+    }
+
+    /// Welcher Weg zu Kontrollzentrum, Mitteilungen und Spotlight führt, ist je nach macOS verschieden.
+    /// Deshalb der Reihe nach versuchen und jedes Mal nachsehen, ob wirklich etwas aufgegangen ist.
+    private func openPanel(_ id: String, _ code: CGKeyCode, _ flags: CGEventFlags) {
+        let before = MenuBarExtra.panels()
+        var steps: [(String, () -> Bool)] = [
+            ("Symbol", { MenuBarExtra.press(id) }),
+            ("Klick", { [self] in
+                guard let f = MenuBarExtra.find(id)?.frame, f.width > 1 else { return false }
+                tap(CGPoint(x: f.midX, y: f.midY), count: 1); return true
+            }),
+            ("Taste", { [self] in key(code, flags); return true }),
+        ]
+        // Spotlight hat oft gar kein Symbol in der Menüleiste, dort ist die Taste der übliche Weg.
+        if id == "spotlight" { steps.swapAt(0, 2) }
+        func next(_ i: Int) {
+            guard i < steps.count else { lastPanelWay = "\(id): nichts"; return }
+            guard steps[i].1() else { next(i + 1); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [self] in
+                if MenuBarExtra.panels().subtracting(before).isEmpty { next(i + 1) } else { lastPanelWay = "\(id): \(steps[i].0)" }
+            }
+        }
+        next(0)
     }
 }
 
@@ -231,6 +257,18 @@ enum MenuBarExtra {
             if let i = items(bundle: b).first(where: { $0.id.lowercased().contains(id) || (id == "spotlight" && b.hasSuffix("Spotlight")) }) { return i }
         }
         return nil
+    }
+
+    /// Nummern der gerade sichtbaren Fenster von Kontrollzentrum, Mitteilungszentrale und Spotlight.
+    static func panels() -> Set<Int> {
+        let owners = Set(["com.apple.controlcenter", "com.apple.notificationcenterui", "com.apple.Spotlight"]
+            .flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }.map(\.processIdentifier))
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return Set(list.compactMap { w in
+            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, owners.contains(pid), (w[kCGWindowAlpha as String] as? Double ?? 0) > 0,
+                  let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b), r.height > 60 else { return nil }
+            return w[kCGWindowNumber as String] as? Int
+        })
     }
 
     static func press(_ id: String) -> Bool {

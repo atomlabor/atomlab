@@ -5,11 +5,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: anmite-touch
+  cancel-in-progress: true
 jobs:
   build:
     strategy:
       fail-fast: false
-      matrix: { mac: [xcode-27, macos-26] }
+      matrix: { mac: [xcode-27, macos-26, macos-15] }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 25
     steps:
