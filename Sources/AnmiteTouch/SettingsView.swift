@@ -89,6 +89,8 @@ struct SettingsView: View {
                 LabeledContent("Finger gleichzeitig", value: !controller.hid.connected ? "–" : controller.hid.multitouch ? "bis zu 10" : "1")
                 if let e = controller.hid.lastError { LabeledContent("Fehlercode", value: e) }
                 Button("Neu verbinden") { controller.reopen() }
+                Button(controller.recordingLeft > 0 ? "Zeichnet auf, noch \(controller.recordingLeft) s" : "Touch-Signale 20 Sekunden aufzeichnen") { controller.record() }
+                    .disabled(!controller.hid.connected || controller.recordingLeft > 0)
             }
             Section("App") {
                 Toggle("Touch verwenden", isOn: $controller.settings.enabled)

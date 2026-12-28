@@ -3,7 +3,7 @@ import PackageDescription
 
 var targets: [Target] = [
     .target(name: "AnmiteTouchCore"),
-    .testTarget(name: "AnmiteTouchCoreTests", dependencies: ["AnmiteTouchCore"]),
+    .testTarget(name: "AnmiteTouchCoreTests", dependencies: ["AnmiteTouchCore"], resources: [.copy("Recordings")]),
 ]
 #if os(macOS)
 targets.append(.executableTarget(name: "AnmiteTouch", dependencies: ["AnmiteTouchCore"]))

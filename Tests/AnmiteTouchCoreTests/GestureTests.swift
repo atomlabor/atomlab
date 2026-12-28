@@ -37,7 +37,7 @@ final class GestureTests: XCTestCase {
         XCTAssertEqual(f.out, [.tap(P(500, 500), count: 1), .tap(P(500, 500), count: 1)])
     }
     func testTremblingFingerStillTaps() {
-        let f = Finger(); f.down(500, 500); f.t += 0.01; f.down(505, 503); f.t += 0.01; f.down(498, 499); f.up()
+        let f = Finger(); f.down(500, 500); f.t += 0.01; f.down(507, 505); f.t += 0.01; f.down(498, 499); f.up()
         XCTAssertEqual(f.out, [.tap(P(500, 500), count: 1)])
     }
     func testHoldAndLiftIsRightClick() {

@@ -13,7 +13,8 @@ public final class GestureEngine {
     public var surfaceAt: (TPoint) -> Surface = { _ in .scroll }
 
     // Schwellen in Millimetern bzw. Sekunden
-    let slopMM = 1.8, edgeMM = 4.0, edgeTriggerMM = 10.0, bottomSideTriggerMM = 18.0
+    let slopMM = 2.5
+    let edgeMM = 4.0, edgeTriggerMM = 10.0, bottomSideTriggerMM = 18.0
     let doubleTapTime = 0.32, doubleTapMM = 9.0, liftDebounce = 0.025
     let momentumTau = 0.5, momentumMin = 60.0, momentumMax = 9000.0
 
@@ -98,6 +99,13 @@ public final class GestureEngine {
         stopMomentum(&out)
         state = .idle; liftAt = nil; tapCount = 0
         return out
+    }
+
+    /// Der Finger ist woanders, als bisher gemeldet. Dort weitermachen, ohne den Sprung als Bewegung zu werten.
+    public func relocate(to p: TPoint) {
+        fx.reset(p.x); fy.reset(p.y); jump.reset(); samples = []
+        last = p
+        if state == .pressed || state == .held { start = p }
     }
 
     // MARK: Ein Finger

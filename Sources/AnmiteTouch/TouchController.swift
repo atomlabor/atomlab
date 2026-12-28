@@ -32,19 +32,25 @@ final class TouchController: ObservableObject {
     @Published private(set) var reportRate = 0
     var wantsDebug = false { didSet { if !wantsDebug { fingers = []; recent = [] } } }
 
-    let engine: GestureEngine
+    /// Sekunden, die noch aufgezeichnet werden, 0 = keine Aufzeichnung.
+    @Published private(set) var recordingLeft = 0
+
+    let pipeline: TouchPipeline
     let injector = Injector()
-    private let source = HIDSource(), probe = SurfaceProbe(), ring = HoldRing(), parser = AnmiteReportParser()
+    private var engine: GestureEngine { pipeline.engine }
+    private let source = HIDSource(), probe = SurfaceProbe(), ring = HoldRing()
+    private var recording: [String] = [], recordingStart = 0.0
     private var mapper: ScreenMapper?
     private var ticker: DispatchSourceTimer?
-    private var fingerDown = false, reports = 0
+    private var reports = 0
     private var timers: [Timer] = []
     private var fixedMapper = false
 
     init(settings: AppSettings = .load()) {
         self.settings = settings
-        engine = GestureEngine(settings: settings.gestures, screen: TSize(width: 1920, height: 1200), pointsPerMM: 6.4)
-        engine.surfaceAt = { [weak self] _ in self?.probe.result().surface ?? .scroll }
+        pipeline = TouchPipeline(settings: settings.gestures, mapper: ScreenMapper(origin: .zero, size: TSize(width: 1920, height: 1200)))
+        pipeline.onLanding = { [weak self] p in if let self { self.probe.begin(at: self.cg(p)) } }
+        pipeline.engine.surfaceAt = { [weak self] _ in self?.probe.result().surface ?? .scroll }
         source.onReport = { [weak self] in self?.receive($0) }
         source.onState = { [weak self] s in
             guard let self else { return }
@@ -97,7 +103,7 @@ final class TouchController: ObservableObject {
 
     private func setMapper(_ m: ScreenMapper?) {
         mapper = m
-        if let m { engine.screen = m.size; engine.pointsPerMM = m.pointsPerMM }
+        if let m { pipeline.use(m) }
     }
 
     /// Für den Selbsttest: Berührungen auf einen beliebigen Bildschirm abbilden.
@@ -127,33 +133,54 @@ final class TouchController: ObservableObject {
 
     func receive(_ report: [UInt8]) {
         reports += 1
-        guard let m = mapper, let frame = parser.parse(report) else { return }
-        let contacts = frame.contacts.map { Contact(id: $0.id, point: m.local($0.point), down: true) }
-        if wantsDebug { fingers = contacts }
-        if let first = contacts.first, !fingerDown { probe.begin(at: cg(first.point)) }
-        fingerDown = !contacts.isEmpty
-        run(engine.update(contacts, at: now))
+        if recordingLeft > 0 {
+            recording.append(String(format: "%.1f ", (now - recordingStart) * 1000) + report.map { String(format: "%02x", $0) }.joined())
+        }
+        guard mapper != nil, let actions = pipeline.feed(report, at: now) else { return }
+        after(actions)
+    }
+
+    private func after(_ actions: [TouchAction]) {
+        run(actions)
+        if wantsDebug, fingers != pipeline.contacts { fingers = pipeline.contacts }
         schedule()
+    }
+
+    /// Schreibt 20 Sekunden lang mit, was der Monitor sendet, und zeigt die Datei danach im Finder.
+    /// Enthalten sind nur Zeitpunkte und Berührungsdaten, nichts vom Bildschirminhalt.
+    func record() {
+        guard recordingLeft == 0 else { return }
+        recording = ["# Anmite Touch \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? "?"), \(ProcessInfo.processInfo.operatingSystemVersionString), mehrere Finger: \(hid.multitouch)"]
+        recordingStart = now; recordingLeft = 20
+        timers.append(Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] t in
+            guard let self else { t.invalidate(); return }
+            self.recordingLeft -= 1
+            guard self.recordingLeft <= 0 else { return }
+            t.invalidate(); self.recordingLeft = 0
+            let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH-mm-ss"
+            let file = folder.appendingPathComponent("Anmite-Aufzeichnung \(f.string(from: Date())).txt")
+            do { try self.recording.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8); NSWorkspace.shared.activateFileViewerSelecting([file]) }
+            catch { NSAlert(error: error).runModal() }
+        })
     }
 
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     private func schedule() {
-        guard engine.needsTick else { ticker?.cancel(); ticker = nil; return }
+        guard pipeline.needsTick else { ticker?.cancel(); ticker = nil; return }
         guard ticker == nil else { return }
         let t = DispatchSource.makeTimerSource(flags: .strict, queue: .main)
         t.schedule(deadline: .now() + 0.008, repeating: 1.0 / 120, leeway: .milliseconds(1))
         t.setEventHandler { [weak self] in
             guard let self else { return }
-            self.run(self.engine.tick(at: self.now))
-            self.schedule()
+            self.after(self.pipeline.tick(at: self.now))
         }
         t.resume(); ticker = t
     }
 
     private func abort() {
-        run(engine.cancel())
-        fingerDown = false
+        run(pipeline.cancel())
         ticker?.cancel(); ticker = nil
         ring.hide()
         if !fingers.isEmpty { fingers = [] }

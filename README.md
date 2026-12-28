@@ -35,6 +35,12 @@ Der Touch-Chip (WCH, USB `27C0:0859`) kann zehn Finger, schickt einem Mac aber n
 
 Die App fragt Multitouch bei jedem Verbinden trotzdem an. Meldet der Monitor mehrere Finger, etwa nach einem Firmware-Update des Herstellers, schaltet sie von selbst um: Zwei Finger scrollen und zoomen, drei oder vier öffnen Mission Control und wechseln Spaces.
 
+## Saubere Ein-Finger-Signale
+
+Im Mausmodus meldet der Chip auch Berührungen, die es nicht gab: Sprünge um Zentimeter, kurze Aussetzer und Phantome nach dem Loslassen. `SingleTouchTracker` filtert sie heraus. Geprüft ist das an fünf ausgezählten Aufzeichnungen desselben Chips in einem anderen Monitor: Statt 46 falscher Gesten bleiben 10.
+
+Verhält sich dein Monitor merkwürdig, schreibt *Einstellungen › Monitor › Touch-Signale 20 Sekunden aufzeichnen* die Rohdaten in den Ordner *Downloads*.
+
 ## Selbst bauen
 
 ```bash
@@ -43,7 +49,7 @@ scripts/package.sh                    # legt "Anmite Touch.app" nach dist/
 "dist/Anmite Touch.app/Contents/MacOS/AnmiteTouch" --selftest
 ```
 
-`--selftest` spielt Berichte im Format des Monitors ein und prüft, welche Ereignisse macOS wirklich zustellt. GitHub Actions baut und prüft die App, sobald eine Version markiert wird (`git tag anmite-v1.2`).
+`--selftest` spielt Berichte im Format des Monitors ein und prüft, welche Ereignisse macOS wirklich zustellt. GitHub Actions baut und prüft die App, sobald eine Version markiert wird (`git tag anmite-v1.3`).
 
 Ohne eigenes Zertifikat ist die App ad hoc signiert. Nach einem Update müssen die beiden Rechte dann neu erteilt werden. Mit `SIGN_IDENTITY="Name" scripts/package.sh` und einem selbst erstellten Code-Signing-Zertifikat bleiben sie erhalten.
 
@@ -54,6 +60,6 @@ Ohne eigenes Zertifikat ist die App ad hoc signiert. Nach einem Update müssen d
 
 ## Dank
 
-[Touch Up](https://github.com/shueber/Touch-Up) von Sebastian Hueber für die Idee. [smudge](https://github.com/dfjay/smudge) und [Mac Mouse Fix](https://github.com/noah-nuebling/mac-mouse-fix) für die Dokumentation der Trackpad-Ereignisse. [TouchBridge](https://github.com/thegroovex/Touchbridge) für das Berichtsformat des A140W05T.
+[Touch Up](https://github.com/shueber/Touch-Up) von Sebastian Hueber für die Idee. [smudge](https://github.com/dfjay/smudge) und [Mac Mouse Fix](https://github.com/noah-nuebling/mac-mouse-fix) für die Dokumentation der Trackpad-Ereignisse. [TouchBridge](https://github.com/thegroovex/Touchbridge) für das Berichtsformat des A140W05T. [TouchNext](https://github.com/vipincr/touch-bridge) für die Aufzeichnungen des Touch-Chips (MIT-Lizenz, Copyright 2026 theofanisv).
 
 MIT-Lizenz. Kein Produkt von Anmite oder Apple.
