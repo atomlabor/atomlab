@@ -67,6 +67,14 @@ final class RecordingTests: XCTestCase {
 }
 
 final class TrackerTests: XCTestCase {
+    /// Die App braucht Vorlauf, um einen Regler zu erkennen, bevor der Finger ihn zieht.
+    func testLandingIsAnnouncedWithFirstReportAndOnlyOnce() {
+        let p = TouchPipeline(mapper: ScreenMapper(origin: .zero, size: TSize(width: 1920, height: 1200))); var n = 0
+        p.onLanding = { _ in n += 1 }
+        for i in 0..<5 { _ = p.feed([7, 1, 0, 0x20, 0, 0x10, 0], at: 1 + Double(i) * 0.017); XCTAssertEqual(n, 1) }
+        for i in 5..<20 { _ = p.feed([7, 0, 0, 0x20, 0, 0x10, 0], at: 1 + Double(i) * 0.017); _ = p.tick(at: 1 + Double(i) * 0.017) }
+        _ = p.feed([7, 1, 0, 0x20, 0, 0x10, 0], at: 3); XCTAssertEqual(n, 2)
+    }
     func run(_ f: [(Double, TPoint?)]) -> [SingleTouchTracker.Output] {
         var k = SingleTouchTracker(), out: [SingleTouchTracker.Output] = [], now = 0.0
         for (t, p) in f { while now + 0.008 < t { now += 0.008; out += k.tick(at: now) }; now = t; out += k.feed(p, at: t) }

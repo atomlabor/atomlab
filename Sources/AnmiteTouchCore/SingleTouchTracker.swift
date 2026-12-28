@@ -34,6 +34,9 @@ public struct SingleTouchTracker {
     /// Zeitpunkt eines noch unbestätigten Loslassens. Bis dahin darf keine Haltezeit weiterzählen.
     public var pendingLift: Double? { liftSince }
 
+    /// Stelle, an der vielleicht gerade ein Finger aufsetzt, aber noch nicht bestätigt ist.
+    public var candidate: TPoint? { down ? nil : held.first?.p }
+
     public mutating func reset() { self = SingleTouchTracker() }
 
     /// `p` ist nil, wenn der Bericht „kein Finger“ meldet. `atOrigin`: Der Bericht nennt dabei die Stelle 0, 0.

@@ -15,6 +15,7 @@ public final class TouchPipeline {
 
     private let parser = AnmiteReportParser()
     private var tracker = SingleTouchTracker()
+    private var announced: TPoint?
 
     public init(settings: GestureSettings = .init(), mapper: ScreenMapper) {
         self.mapper = mapper
@@ -29,7 +30,10 @@ public final class TouchPipeline {
         guard let frame = parser.parse(report) else { return nil }
         if report.first == AnmiteLayout.mouseReportID, cleansSingleTouch {
             let mm = frame.contacts.first.map { TPoint(x: $0.point.x * mapper.panelMM.width, y: $0.point.y * mapper.panelMM.height) }
-            return apply(tracker.feed(mm, at: t, atOrigin: report[2...5].allSatisfy { $0 == 0 }))
+            let out = apply(tracker.feed(mm, at: t, atOrigin: report[2...5].allSatisfy { $0 == 0 }))
+            // Schon beim ersten Kontakt nachsehen lassen, was dort liegt. Bis er bestätigt ist, liegt die Antwort vor.
+            if let c = tracker.candidate { announce(local(c)) }
+            return out
         }
         return show(frame.contacts.map { Contact(id: $0.id, point: mapper.local($0.point), down: true) }, at: t)
     }
@@ -40,10 +44,17 @@ public final class TouchPipeline {
         return out + engine.tick(at: min(t, tracker.pendingLift ?? t))
     }
 
-    public func cancel() -> [TouchAction] { tracker.reset(); contacts = []; return engine.cancel() }
+    public func cancel() -> [TouchAction] { tracker.reset(); contacts = []; announced = nil; return engine.cancel() }
+
+    private func announce(_ p: TPoint) {
+        guard p != announced else { return }
+        announced = p
+        onLanding(p)
+    }
 
     private func show(_ c: [Contact], at t: Double) -> [TouchAction] {
-        if contacts.isEmpty, let first = c.first { onLanding(first.point) }
+        if contacts.isEmpty, let first = c.first { announce(first.point) }
+        if c.isEmpty { announced = nil }
         contacts = c
         return engine.update(c, at: t)
     }
