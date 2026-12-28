@@ -28,9 +28,11 @@ final class TouchController: ObservableObject {
     @Published private(set) var canPost = false
     /// Nur für das Testfenster: Finger in Bildschirmpunkten, letzte Gesten, Berichte je Sekunde.
     @Published private(set) var fingers: [Contact] = []
+    /// Weg des ersten Fingers seit dem Aufsetzen, ebenfalls für das Testfenster.
+    @Published private(set) var trail: [TPoint] = []
     @Published private(set) var recent: [String] = []
     @Published private(set) var reportRate = 0
-    var wantsDebug = false { didSet { if !wantsDebug { fingers = []; recent = [] } } }
+    var wantsDebug = false { didSet { if !wantsDebug { fingers = []; trail = []; recent = [] } } }
 
     /// Sekunden, die noch aufgezeichnet werden, 0 = keine Aufzeichnung.
     @Published private(set) var recordingLeft = 0
@@ -142,7 +144,10 @@ final class TouchController: ObservableObject {
 
     private func after(_ actions: [TouchAction]) {
         run(actions)
-        if wantsDebug, fingers != pipeline.contacts { fingers = pipeline.contacts }
+        if wantsDebug, fingers != pipeline.contacts {
+            if let p = pipeline.contacts.first?.point { trail = fingers.isEmpty ? [p] : trail.suffix(600) + [p] }
+            fingers = pipeline.contacts
+        }
         schedule()
     }
 

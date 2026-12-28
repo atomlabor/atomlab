@@ -43,6 +43,8 @@ Verhält sich dein Monitor merkwürdig, schreibt *Einstellungen › Monitor › 
 
 ## Selbst bauen
 
+Die Command Line Tools genügen (`xcode-select --install`), Xcode ist nicht nötig. Nur `swift test` braucht Xcode.
+
 ```bash
 swift test
 scripts/package.sh                    # legt "Anmite Touch.app" nach dist/

@@ -175,45 +175,39 @@ private struct LabeledSlider: View {
 /// Zeigt, wo der Monitor den Finger sieht und welche Geste die App daraus macht.
 struct TouchTestView: View {
     @ObservedObject var controller: TouchController
-    @State private var trail: [CGPoint] = []
 
+    // Kein @State: Seit dem SDK von macOS 27 ist das ein Makro, dessen Baustein nur Xcode mitbringt.
+    // Die Spur liegt deshalb im TouchController, so genügen zum Bauen die Command Line Tools.
     var body: some View {
-        GeometryReader { geo in
-            let origin = geo.frame(in: .global).origin
-            ZStack(alignment: .topLeading) {
-                Color(nsColor: .windowBackgroundColor)
-                Canvas { ctx, size in
-                    var grid = Path()
-                    for x in stride(from: 0, through: size.width, by: 60) { grid.move(to: CGPoint(x: x, y: 0)); grid.addLine(to: CGPoint(x: x, y: size.height)) }
-                    for y in stride(from: 0, through: size.height, by: 60) { grid.move(to: CGPoint(x: 0, y: y)); grid.addLine(to: CGPoint(x: size.width, y: y)) }
-                    ctx.stroke(grid, with: .color(.secondary.opacity(0.18)), lineWidth: 1)
-                    var line = Path(); line.addLines(trail)
-                    ctx.stroke(line, with: .color(.accentColor.opacity(0.5)), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-                    for f in controller.fingers {
-                        let p = place(f.point, origin)
-                        ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 34, y: p.y - 34, width: 68, height: 68)), with: .color(.accentColor), lineWidth: 4)
-                        ctx.fill(Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)), with: .color(.accentColor))
-                    }
+        let shift = windowOffset, trail = controller.trail, fingers = controller.fingers
+        ZStack(alignment: .topLeading) {
+            Color(nsColor: .windowBackgroundColor)
+            Canvas { ctx, size in
+                var grid = Path()
+                for x in stride(from: 0, through: size.width, by: 60) { grid.move(to: CGPoint(x: x, y: 0)); grid.addLine(to: CGPoint(x: x, y: size.height)) }
+                for y in stride(from: 0, through: size.height, by: 60) { grid.move(to: CGPoint(x: 0, y: y)); grid.addLine(to: CGPoint(x: size.width, y: y)) }
+                ctx.stroke(grid, with: .color(.secondary.opacity(0.18)), lineWidth: 1)
+                var line = Path(); line.addLines(trail.map { CGPoint(x: $0.x - shift.x, y: $0.y - shift.y) })
+                ctx.stroke(line, with: .color(.accentColor.opacity(0.5)), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                for f in fingers {
+                    let p = CGPoint(x: f.point.x - shift.x, y: f.point.y - shift.y)
+                    ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 34, y: p.y - 34, width: 68, height: 68)), with: .color(.accentColor), lineWidth: 4)
+                    ctx.fill(Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)), with: .color(.accentColor))
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(controller.status.title).font(.title2.bold())
-                    Text("Finger: \(controller.fingers.count)   Berichte pro Sekunde: \(controller.reportRate)").monospacedDigit().foregroundStyle(.secondary)
-                    ForEach(Array(controller.recent.enumerated()), id: \.offset) { i, t in Text(t).font(.title3).opacity(1 - Double(i) * 0.15) }
-                }
-                .padding(24).allowsHitTesting(false)
             }
-            .onChange(of: controller.fingers) { old, new in
-                guard let f = new.first else { return }
-                if old.isEmpty { trail = [] }
-                trail.append(place(f.point, origin)); if trail.count > 600 { trail.removeFirst() }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(controller.status.title).font(.title2.bold())
+                Text("Finger: \(controller.fingers.count)   Berichte pro Sekunde: \(controller.reportRate)").monospacedDigit().foregroundStyle(.secondary)
+                ForEach(Array(controller.recent.enumerated()), id: \.offset) { i, t in Text(t).font(.title3).opacity(1 - Double(i) * 0.15) }
             }
+            .padding(24).allowsHitTesting(false)
         }
     }
 
-    /// Bildschirmpunkte → Fensterinhalt. Das Fenster liegt auf dem Touch-Bildschirm.
-    private func place(_ p: TPoint, _ origin: CGPoint) -> CGPoint {
-        guard let w = NSApp.windows.first(where: { $0.title == "Touch testen" }), let s = w.screen, let content = w.contentView else { return CGPoint(x: p.x, y: p.y) }
+    /// Linke obere Ecke des Fensterinhalts in Bildschirmpunkten. Das Fenster liegt auf dem Touch-Bildschirm.
+    private var windowOffset: CGPoint {
+        guard let w = NSApp.windows.first(where: { $0.title == "Touch testen" }), let s = w.screen, let content = w.contentView else { return .zero }
         let r = w.convertToScreen(content.convert(content.bounds, to: nil))
-        return CGPoint(x: p.x - (r.minX - s.frame.minX), y: p.y - (s.frame.maxY - r.maxY))
+        return CGPoint(x: r.minX - s.frame.minX, y: s.frame.maxY - r.maxY)
     }
 }
