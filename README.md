@@ -49,7 +49,7 @@ scripts/package.sh                    # legt "Anmite Touch.app" nach dist/
 "dist/Anmite Touch.app/Contents/MacOS/AnmiteTouch" --selftest
 ```
 
-`--selftest` spielt Berichte im Format des Monitors ein und prüft, welche Ereignisse macOS wirklich zustellt. GitHub Actions baut und prüft die App, sobald eine Version markiert wird (`git tag anmite-v1.3`).
+`--selftest` spielt Berichte im Format des Monitors ein und prüft, welche Ereignisse macOS wirklich zustellt. GitHub Actions baut und prüft die App, sobald sich die Versionsnummer in `Resources/Info.plist` ändert.
 
 Ohne eigenes Zertifikat ist die App ad hoc signiert. Nach einem Update müssen die beiden Rechte dann neu erteilt werden. Mit `SIGN_IDENTITY="Name" scripts/package.sh` und einem selbst erstellten Code-Signing-Zertifikat bleiben sie erhalten.
 

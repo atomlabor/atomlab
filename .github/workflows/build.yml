@@ -1,8 +1,9 @@
 name: Anmite Touch
-# Läuft nur, wenn eine Version markiert wird: git tag anmite-v1.2 && git push origin anmite-v1.2
+# Läuft nur, wenn sich die Versionsnummer in Resources/Info.plist ändert.
 on:
   push:
-    tags: ["anmite-v*"]
+    branches: [anmite-touch]
+    paths: [Resources/Info.plist]
 permissions:
   contents: read
 concurrency:
